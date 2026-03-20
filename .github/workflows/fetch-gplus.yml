@@ -1,0 +1,47 @@
+name: Fetch ASA Goals Added (G+)
+
+on:
+  schedule:
+    # Runs every hour
+    - cron: '0 * * * *'
+  workflow_dispatch: # allows manual trigger from GitHub Actions UI
+
+jobs:
+  fetch-gplus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch G+ from ASA and write to Cloudflare KV
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_KV_NAMESPACE_ID: ${{ secrets.CF_KV_NAMESPACE_ID }}
+        run: |
+          echo "Fetching Goals Added data from ASA..."
+
+          RESPONSE=$(curl -s \
+            -H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36" \
+            -H "Accept: application/json" \
+            -H "Referer: https://app.americansocceranalysis.com/" \
+            -H "Origin: https://app.americansocceranalysis.com" \
+            "https://app.americansocceranalysis.com/api/v1/mls/teams/goals-added?season_name=2026&stage_name=Regular+Season")
+
+          echo "ASA response received, writing to Cloudflare KV..."
+          echo "Response preview: $(echo $RESPONSE | head -c 200)"
+
+          # Write the raw response to KV under the key "gplus_2026"
+          STATUS=$(curl -s -o /tmp/kv_response.txt -w "%{http_code}" \
+            -X PUT \
+            -H "Authorization: Bearer $CF_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-raw "$RESPONSE" \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/storage/kv/namespaces/$CF_KV_NAMESPACE_ID/values/gplus_2026")
+
+          echo "KV write status: $STATUS"
+          cat /tmp/kv_response.txt
+
+          if [ "$STATUS" = "200" ]; then
+            echo "✅ G+ data written to KV successfully"
+          else
+            echo "❌ Failed to write to KV"
+            exit 1
+          fi
